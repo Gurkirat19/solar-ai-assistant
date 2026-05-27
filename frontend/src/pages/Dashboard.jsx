@@ -4,6 +4,8 @@ import axios from "axios";
 
 import EnergyChart from "../components/EnergyChart";
 
+const API = import.meta.env.VITE_API_URL;
+
 function Dashboard() {
 
   const [image, setImage] = useState(null);
@@ -56,40 +58,40 @@ function Dashboard() {
     try {
 
       const response = await axios.post(
-        "http://127.0.0.1:5000/analyze",
+        `${API}/analyze`,
         formData
       );
 
       console.log("BACKEND RESPONSE:", response.data);
 
-setStats({
+      setStats({
 
-  roof_area:
-    response.data.roof_area
-    ? response.data.roof_area
-    : "--",
+        roof_area:
+          response.data.roof_area
+          ? response.data.roof_area
+          : "--",
 
-  solar_efficiency:
-    response.data.solar_efficiency
-    ? response.data.solar_efficiency
-    : "--",
+        solar_efficiency:
+          response.data.solar_efficiency
+          ? response.data.solar_efficiency
+          : "--",
 
-  recommended_panels:
-    response.data.recommended_panels
-    ? response.data.recommended_panels
-    : "--",
+        recommended_panels:
+          response.data.recommended_panels
+          ? response.data.recommended_panels
+          : "--",
 
-  estimated_savings:
-    response.data.estimated_savings
-    ? response.data.estimated_savings
-    : "--",
+        estimated_savings:
+          response.data.estimated_savings
+          ? response.data.estimated_savings
+          : "--",
 
-  predicted_energy:
-    response.data.predicted_energy
-    ? response.data.predicted_energy
-    : "--"
+        predicted_energy:
+          response.data.predicted_energy
+          ? response.data.predicted_energy
+          : "--"
 
-});
+      });
 
       setAnalysis(
         `AI analysis completed successfully.

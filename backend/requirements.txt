@@ -9,3 +9,4 @@ ultralytics
 opencv-python-headless
 torch
 torchvision
+pymongo

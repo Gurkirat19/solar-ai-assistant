@@ -10,6 +10,8 @@ from database.db import analysis_collection
 from flask_jwt_extended import JWTManager
 from auth import auth
 
+os.environ["YOLO_CONFIG_DIR"] = "/tmp/Ultralytics"
+
 app = Flask(__name__)
 CORS(app)
 

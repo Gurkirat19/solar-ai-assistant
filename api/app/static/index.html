@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Solar AI Assistant — PyTorch panel defect inspection with a LangGraph maintenance agent, cited work orders, human review, generation estimation and a solar RAG assistant.">
+<title>Solar AI Assistant — Panel Inspection &amp; O&amp;M Copilot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='14' fill='%23f5b301'/%3E%3Cg stroke='%23f5b301' stroke-width='5' stroke-linecap='round'%3E%3Cpath d='M32 4v8M32 52v8M4 32h8M52 32h8M12 12l6 6M46 46l6 6M52 12l-6 6M18 46l-6 6'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<a class="skip" href="#inspect">Skip to inspection</a>
+<header class="topbar">
+  <div class="brand"><div class="logo" aria-hidden="true">S</div>
+    <div><p class="brand-name">Solar AI Assistant</p><p>Panel inspection agent · maintenance RAG · generation estimator</p></div></div>
+  <nav class="topnav" aria-label="Sections"><a href="#inspect">Inspect</a><a href="#assistant">Assistant</a><a href="#estimator">Estimator</a><a href="#queue">Review queue</a></nav>
+  <div class="pills" id="health-pills" aria-live="polite"><span class="pill muted">checking health…</span></div>
+</header>
+
+<section class="pagehead" aria-labelledby="hero-title">
+  <div class="pagehead-inner">
+    <div>
+      <h1 id="hero-title">Panel inspection</h1>
+      <p class="pagehead-sub">Upload a panel image to run defect classification and the maintenance agent. The agent assesses severity, retrieves the maintenance knowledge base, and drafts a cited work order. Low-confidence or high-severity cases are routed to human review.</p>
+    </div>
+    <dl class="spec" aria-label="System summary">
+      <div><dt>Classifier</dt><dd>PyTorch MobileNetV2 · 4 classes</dd></div>
+      <div><dt>Accuracy</dt><dd>93.3% · held-out synthetic test, n=300</dd></div>
+      <div><dt>Agent</dt><dd>LangGraph · confidence gate, human review</dd></div>
+      <div><dt>Tests</dt><dd>72 · API, ML, gateway</dd></div>
+    </dl>
+    <ol class="pipeline" aria-label="Workflow">
+      <li>Panel image</li><li>PyTorch diagnosis</li><li>LangGraph agent</li><li>Cited work order</li><li>Human review</li>
+    </ol>
+  </div>
+</section>
+
+<div id="mode-banner" class="banner hidden" role="status"></div>
+
+<main class="grid">
+  <section class="card" id="inspect" aria-labelledby="inspect-h">
+    <h2 id="inspect-h"><span class="step">1</span> Inspect a panel</h2>
+    <p class="card-sub">One click on a sample, or drop your own photo.</p>
+    <div class="samples" role="group" aria-label="Sample panel images">
+      <button type="button" class="sample" data-sample="/static/samples/clean_1.jpg" data-name="sample-clean.jpg"><img src="/static/samples/clean_1.jpg" alt="Synthetic clean solar panel sample" loading="lazy"><span>Clean</span></button>
+      <button type="button" class="sample" data-sample="/static/samples/dust_1.jpg" data-name="sample-dust.jpg"><img src="/static/samples/dust_1.jpg" alt="Synthetic dusty solar panel sample" loading="lazy"><span>Dust</span></button>
+      <button type="button" class="sample" data-sample="/static/samples/crack_1.jpg" data-name="sample-crack.jpg"><img src="/static/samples/crack_1.jpg" alt="Synthetic cracked solar panel sample" loading="lazy"><span>Crack</span></button>
+      <button type="button" class="sample" data-sample="/static/samples/hotspot_1.jpg" data-name="sample-hotspot.jpg"><img src="/static/samples/hotspot_1.jpg" alt="Synthetic hotspot solar panel sample" loading="lazy"><span>Hotspot</span></button>
+    </div>
+    <p class="hint">Samples are from the labelled synthetic training distribution — one click loads and runs the full agent.</p>
+    <form id="inspect-form">
+      <label class="drop" id="drop" tabindex="0" role="button" aria-label="Drop a panel image here or press Enter to choose a file">
+        <input type="file" id="file" accept="image/*" hidden>
+        <img id="preview" class="hidden" alt="Selected panel preview">
+        <span id="drop-text"><span class="drop-icon" aria-hidden="true"></span>Drag &amp; drop a panel image<br><small>or click / press Enter · JPEG/PNG, max 10 MB</small></span>
+        <span id="file-meta" class="file-meta hidden"></span>
+      </label>
+      <div class="row">
+        <label>Site / array ID<input name="line_id" value="rooftop-array-1"></label>
+        <label>Panel ID<input name="part_id" placeholder="e.g. P-042"></label>
+      </div>
+      <div class="row">
+        <label>String criticality<select name="part_criticality">
+          <option value="standard">Standard</option>
+          <option value="critical_string">Critical string (backup/hospital load)</option></select></label>
+        <label>Operator note<input name="operator_note" placeholder="e.g. output down 20% this week"></label>
+      </div>
+      <div class="actions">
+        <button type="submit" class="primary" id="inspect-btn">Run inspection agent</button>
+        <button type="button" id="demo-btn" class="ghost">Use synthetic demo image</button>
+      </div>
+      <p class="hint">Demo image is drawn in your browser (dusty panel with a crack line) — it exercises the pipeline, it is not a real panel photo.</p>
+    </form>
+    <div id="inspect-error" class="error hidden" role="alert"></div>
+  </section>
+
+  <section class="card" aria-labelledby="result-h">
+    <h2 id="result-h"><span class="step">2</span> Agent trace &amp; verdict</h2>
+    <div id="result-empty" class="empty">
+      Run an inspection to watch the LangGraph agent work: defect verdict, confidence, Grad-CAM evidence, step-by-step trace and a cited work order.</div>
+    <div id="result" class="hidden" aria-live="polite">
+      <div class="verdict">
+        <div class="ring-wrap" role="img" aria-label="Model confidence">
+          <svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="ring-bg" cx="42" cy="42" r="36"></circle><circle class="ring-fg" id="r-ring" cx="42" cy="42" r="36"></circle></svg>
+          <div class="ring-text"><b id="r-conf">—</b><small>confidence</small></div>
+        </div>
+        <div class="verdict-main">
+          <div class="label" id="r-label">—</div><div class="sub" id="r-sub">—</div>
+          <div class="badges"><span class="badge" id="r-severity">—</span><span class="badge route" id="r-route">—</span></div>
+        </div>
+      </div>
+      <div id="r-bars" aria-label="Class probabilities"></div>
+      <figure class="saliency-wrap hidden" id="r-saliency-wrap">
+        <img id="r-saliency" class="saliency" alt="Grad-CAM saliency overlay showing where the model looked">
+        <figcaption>Grad-CAM — where the model looked</figcaption>
+      </figure>
+      <p class="hint" id="r-disclaimer"></p>
+      <h3>Agent step trace</h3><ol class="trace" id="r-trace"></ol>
+      <h3>Work order / report</h3><div class="report" id="r-report"></div>
+      <h3>Knowledge-base sources</h3><ul class="sources" id="r-sources"></ul>
+    </div>
+  </section>
+
+  <section class="card" id="assistant" aria-labelledby="assistant-h">
+    <h2 id="assistant-h"><span class="step">3</span> Ask the solar assistant</h2>
+    <div class="chat" id="chat" aria-live="polite">
+      <div class="msg assistant">Ask about cleaning, hotspots, cracks, inverter faults, generation loss or safety. Answers are grounded in the maintenance KB with citations — no KB match, no guess.</div>
+    </div>
+    <form id="chat-form" class="chat-form">
+      <label class="sr-only" for="chat-input">Your question</label>
+      <input id="chat-input" placeholder="e.g. How often should I clean dusty panels?" autocomplete="off">
+      <button class="primary" type="submit">Ask</button>
+    </form>
+    <div class="chips">
+      <button class="chip" data-q="What should I do if a panel has a hotspot?">Hotspot response</button>
+      <button class="chip" data-q="Why is my generation lower than expected?">Low generation</button>
+      <button class="chip" data-q="Is it safe to disconnect MC4 connectors under load?">Connector safety</button>
+    </div>
+  </section>
+
+  <section class="card" id="estimator" aria-labelledby="estimator-h">
+    <h2 id="estimator-h"><span class="step">4</span> Generation estimator</h2>
+    <form id="estimate-form">
+      <div class="row">
+        <label>Capacity (kWp)<input name="capacity_kwp" type="number" step="0.1" min="0.1" value="5"></label>
+        <label>Peak sun hours / day<input name="peak_sun_hours" type="number" step="0.1" min="0.1" max="12" value="5.2"></label>
+      </div>
+      <div class="row">
+        <label>Performance ratio<input name="performance_ratio" type="number" step="0.01" min="0.3" max="0.98" value="0.80"></label>
+        <label>Tariff (₹/kWh, optional)<input name="tariff_per_kwh" type="number" step="0.1" min="0" value="8"></label>
+      </div>
+      <button class="primary" type="submit">Estimate generation</button>
+      <p class="hint">Formula: daily kWh = capacity × peak sun hours × performance ratio. Inputs are yours — change them and the estimate changes transparently.</p>
+    </form>
+    <div id="estimate-result" class="estimate hidden"></div>
+    <canvas id="estimate-chart" class="chart hidden" width="560" height="180" role="img" aria-label="Hourly generation profile chart"></canvas>
+  </section>
+
+  <section class="card wide" aria-labelledby="rooftop-h">
+    <h2 id="rooftop-h"><span class="step">5</span> Rooftop sizing, weather &amp; hourly profile</h2>
+    <p class="hint">Ported from the original Solar AI repo, honestly: sizing needs your measured roof area (pixels alone have no scale), weather is keyless Open-Meteo, and the hourly curve is derived from the estimator formula — not hardcoded chart data.</p>
+    <div class="row three">
+      <form id="rooftop-form">
+        <label>Rooftop image<input name="file" type="file" accept="image/*" required></label>
+        <label>Measured roof area (m²)<input name="roof_area_sqm" type="number" step="1" min="1" value="60"></label>
+        <button class="primary" type="submit">Size rooftop system</button>
+        <div id="rooftop-result" class="hint" aria-live="polite"></div>
+      </form>
+      <form id="weather-form">
+        <label>City<input name="city" value="Pune"></label>
+        <button class="primary" type="submit">Weather &amp; solar outlook</button>
+        <div id="weather-result" class="hint" aria-live="polite"></div>
+      </form>
+      <form id="hourly-form">
+        <label>Capacity (kWp)<input name="capacity_kwp" type="number" step="0.1" min="0.1" value="5"></label>
+        <label>Peak sun hours<input name="peak_sun_hours" type="number" step="0.1" min="0.1" max="12" value="5.2"></label>
+        <button class="primary" type="submit">Hourly generation profile</button>
+        <canvas id="hourly-chart" class="chart" width="520" height="160" role="img" aria-label="Hourly generation profile chart"></canvas>
+        <div id="hourly-result" class="hint" aria-live="polite"></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card wide" id="queue" aria-labelledby="queue-h">
+    <h2 id="queue-h"><span class="step">6</span> Human review queue <button id="refresh-queue" class="ghost small" type="button">Refresh</button></h2>
+    <p class="hint">Low-confidence, high-severity, ambiguous or stub-detector verdicts land here. Nothing returns to service without a recorded decision.</p>
+    <div id="queue-empty" class="empty">No inspections are awaiting review.</div>
+    <div class="table-wrap"><table id="queue-table" class="hidden">
+      <thead><tr><th>Inspection</th><th>Panel</th><th>Verdict</th><th>Severity</th><th>Why review?</th><th>Decision</th></tr></thead>
+      <tbody id="queue-body"></tbody></table></div>
+  </section>
+</main>
+
+<footer>
+  <p><b>Solar AI Assistant</b> · PyTorch + LangGraph + FastAPI, fronted by a Node/TypeScript gateway, Dockerised.</p>
+  <p>Synthetic/demo system — defect model (when loaded) is trained on synthetic data (93.3% on held-out synthetic test); not validated for real O&amp;M decisions. Electrical work requires qualified technicians.</p>
+</footer>
+<script src="/static/app.js"></script>
+</body></html>

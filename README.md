@@ -40,6 +40,7 @@ solar-ai-assistant/
 ├── gateway/            Node TS gateway — auth, rate limiting, proxy (own Dockerfile)
 ├── api/                FastAPI + LangGraph agent + web UI + solar KB (data/kb/)
 ├── ml/                 PyTorch panel-defect inspector package (imported by api)
+├── aws/                SAM serverless storage: Lambda + HTTP API + S3 + DynamoDB
 ├── docker-compose.yml  gateway + api stack: healthchecks, limits, volumes
 ├── render.yaml         Render Blueprint (two Docker web services)
 ├── env/                env templates (copy to *.env, git-ignored)
@@ -186,6 +187,26 @@ Honest constraints:
   LangGraph checkpoints reset on deploy/restart. A paid disk block is in
   `render.yaml` (commented out); or move state to hosted Postgres.
 - Both Dockerfiles honour Render's injected `PORT`; health paths `/health`.
+
+## AWS storage layer (SAM, serverless)
+
+[`aws/`](aws/README.md) adds a durable cloud storage tier as
+infrastructure as code: API Gateway HTTP API → two Python 3.12 Lambdas
+(arm64) → private S3 bucket for panel images (presigned PUT uploads,
+versioning, lifecycle expiry) and a DynamoDB on-demand table for
+inspection records (GSI on `status` + `created_at` for the review
+queue), with per-function least-privilege IAM, bounded-retention
+CloudWatch log groups, and error/5xx alarms. The api mirrors records
+there only when `AWS_STORAGE_ENABLED=true` plus bucket/table env vars
+are set (`api/app/aws_storage.py`); otherwise it keeps using SQLite +
+local disk, and `/health` reports which mode is active.
+
+**Status: implemented and tested, not yet deployed** — 22 moto-backed
+tests pass locally (presigned upload round-trip, conditional-write
+409s, GSI queries, template/IAM structural checks); deployment is
+`sam build && sam deploy` against an AWS account, expected ~$0 at demo
+traffic on free tiers. Full architecture, deploy, cost and teardown
+notes: [`aws/README.md`](aws/README.md).
 
 ## Verification status
 

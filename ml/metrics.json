@@ -1,0 +1,176 @@
+{
+  "generated_at": "2026-12-10T13:00:18.147787+00:00",
+  "dataset": {
+    "type": "synthetic (programmatically rendered with PIL/NumPy, seeded)",
+    "honesty_note": "No real solar-panel images and no public dataset were used. Metrics describe performance on held-out synthetic images only.",
+    "classes": [
+      "clean",
+      "dust",
+      "crack",
+      "hotspot"
+    ],
+    "per_class": 500,
+    "total_images": 2000,
+    "image_size": 128,
+    "split": {
+      "train": 1400,
+      "val": 300,
+      "test": 300
+    },
+    "seed": 42
+  },
+  "model": {
+    "architecture": "mobilenet_v2",
+    "pretrained_requested": true,
+    "pretrained_loaded": true,
+    "weights": "MobileNet_V2_Weights.IMAGENET1K_V1",
+    "total_params": 2228996,
+    "trainable_params": 1531204,
+    "trainable_feature_blocks": 4
+  },
+  "training": {
+    "epochs": 8,
+    "batch_size": 32,
+    "lr": 0.0003,
+    "optimizer": "AdamW (wd=1e-4), cosine schedule, label_smoothing=0.05",
+    "augmentation": "h/v flip, affine (18deg/translate/scale), colour jitter, random erasing",
+    "device": "cpu",
+    "torch_version": "2.5.1+cpu",
+    "training_seconds": 637.9,
+    "checkpoint_selection": "best val macro-F1; test evaluated once",
+    "history": [
+      {
+        "epoch": 1,
+        "train_loss": 0.6367,
+        "val_loss": 0.4544,
+        "val_accuracy": 0.7833,
+        "val_macro_f1": 0.7495
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.5078,
+        "val_loss": 0.2876,
+        "val_accuracy": 0.88,
+        "val_macro_f1": 0.8798
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.4683,
+        "val_loss": 0.2661,
+        "val_accuracy": 0.88,
+        "val_macro_f1": 0.8738
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.4409,
+        "val_loss": 0.2431,
+        "val_accuracy": 0.9133,
+        "val_macro_f1": 0.9114
+      },
+      {
+        "epoch": 5,
+        "train_loss": 0.4249,
+        "val_loss": 0.1966,
+        "val_accuracy": 0.93,
+        "val_macro_f1": 0.9302
+      },
+      {
+        "epoch": 6,
+        "train_loss": 0.4314,
+        "val_loss": 0.2166,
+        "val_accuracy": 0.9267,
+        "val_macro_f1": 0.9256
+      },
+      {
+        "epoch": 7,
+        "train_loss": 0.4093,
+        "val_loss": 0.2012,
+        "val_accuracy": 0.92,
+        "val_macro_f1": 0.9186
+      },
+      {
+        "epoch": 8,
+        "train_loss": 0.4062,
+        "val_loss": 0.2146,
+        "val_accuracy": 0.92,
+        "val_macro_f1": 0.9186
+      }
+    ]
+  },
+  "test_metrics": {
+    "loss": 0.1746,
+    "accuracy": 0.9333,
+    "macro_f1": 0.9333,
+    "weighted_f1": 0.9333,
+    "per_class": {
+      "clean": {
+        "precision": 0.8873,
+        "recall": 0.84,
+        "f1-score": 0.863,
+        "support": 75.0
+      },
+      "dust": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 75.0
+      },
+      "crack": {
+        "precision": 0.8481,
+        "recall": 0.8933,
+        "f1-score": 0.8701,
+        "support": 75.0
+      },
+      "hotspot": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 75.0
+      }
+    },
+    "confusion_matrix": {
+      "labels": [
+        "clean",
+        "dust",
+        "crack",
+        "hotspot"
+      ],
+      "matrix": [
+        [
+          63,
+          0,
+          12,
+          0
+        ],
+        [
+          0,
+          75,
+          0,
+          0
+        ],
+        [
+          8,
+          0,
+          67,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          75
+        ]
+      ]
+    }
+  },
+  "sample_images": [
+    "clean_1.jpg",
+    "clean_2.jpg",
+    "dust_1.jpg",
+    "dust_2.jpg",
+    "crack_1.jpg",
+    "crack_2.jpg",
+    "hotspot_1.jpg",
+    "hotspot_2.jpg"
+  ]
+}

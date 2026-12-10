@@ -1,0 +1,16 @@
+# Real env files hold secrets — only .example templates are committed.
+.env
+env/*.env
+!env/*.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+coverage/
+.venv/
+uploads/
+**/uploads/
+.env.*
+!.env.example
+!env/*.env.example

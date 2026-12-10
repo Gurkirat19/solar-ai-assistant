@@ -1,0 +1,148 @@
+# Solar AI Assistant full stack: Node gateway (auth/rate-limit/proxy) + Python API
+# (FastAPI + LangGraph agent + PyTorch defect inspector from ml/).
+#
+#   docker compose up --build      # build + run both services
+#   docker compose ps              # health status
+#   ./scripts/smoke.sh             # curl gateway + api health endpoints
+#   docker compose down            # stop (named volumes keep data/model)
+#   docker compose down -v         # stop AND wipe sqlite/checkpoints/model vol
+#
+# Secrets are never baked into images: copy env/*.env.example to env/*.env
+# (git-ignored) or export variables in your shell / host dashboard.
+# Out of the box the gateway runs in development mode (dev JWT secret +
+# demo login) so a fresh clone works; set NODE_ENV=production plus real
+# JWT_SECRET / DEMO_USER_PASSWORD_HASH in env/gateway.env for anything public.
+
+name: solar-ai-assistant
+
+services:
+  api:
+    build:
+      # Context is the repo root: the api image bundles api/ AND ml/
+      # (the PyTorch inspector is imported as the `ml` package).
+      context: .
+      dockerfile: api/Dockerfile
+    image: solar-ai-assistant/api:latest
+    restart: unless-stopped
+    env_file:
+      - path: ./env/api.env
+        required: false
+    environment:
+      PORT: "8000"
+      # Single worker: the model is loaded once per process and SQLite is
+      # single-writer. Scale by running more replicas behind the gateway
+      # only after moving state to Postgres / shared storage (see README).
+      WEB_CONCURRENCY: "${API_WORKERS:-1}"
+      SQLITE_PATH: "/data/solar-ai.db"
+      SOLAR_AI_UPLOAD_DIR: "/data/uploads"
+      CHECKPOINT_DIR: "/data/checkpoints"
+      SOLAR_AI_ML_MODEL_PATH: "/app/ml/artifacts/model.pt"
+      # Alias until ml/ finishes its solar rename (it may still read this):
+      VISIONOPS_ML_MODEL_PATH: "/app/ml/artifacts/model.pt"
+      # Shared secret the gateway sends as x-internal-api-key (optional).
+      INTERNAL_API_KEY: "${INTERNAL_API_KEY:-}"
+    ports:
+      # Published for local dev / direct UI access. In a public deployment
+      # remove this mapping so only the gateway is reachable.
+      - "${API_HOST_PORT:-8000}:8000"
+    volumes:
+      - api-data:/data
+      - checkpoints:/data/checkpoints
+      # Named volume is seeded from the image on first use (baked-in
+      # model.pt), then persists across rebuilds so a swapped-in checkpoint
+      # survives. `docker compose down -v` resets it to the baked model.
+      - models:/app/ml/artifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - solar-ai-assistant-net
+    labels:
+      com.solar-ai-assistant.service: "api"
+
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    image: solar-ai-assistant/gateway:latest
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    env_file:
+      - path: ./env/gateway.env
+        required: false
+    environment:
+      NODE_ENV: "${NODE_ENV:-development}"
+      PORT: "3000"
+      UPSTREAM_URL: "http://api:8000"
+      UPSTREAM_API_KEY: "${INTERNAL_API_KEY:-}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:8000,http://localhost:3000}"
+    ports:
+      - "${GATEWAY_HOST_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+        reservations:
+          cpus: "0.1"
+          memory: 64M
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - solar-ai-assistant-net
+    labels:
+      com.solar-ai-assistant.service: "gateway"
+
+volumes:
+  api-data:
+    name: solar-ai-assistant-api-data
+  checkpoints:
+    name: solar-ai-assistant-checkpoints
+  models:
+    name: solar-ai-assistant-models
+
+networks:
+  solar-ai-assistant-net:
+    name: solar-ai-assistant-net
+    driver: bridge

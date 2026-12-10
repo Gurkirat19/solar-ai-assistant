@@ -1,10 +1,68 @@
+# Solar AI Assistant on Render — two Docker web services (Blueprint).
+#
+# Honest constraints (see README "Deploying on Render"):
+# - Render has no docker-compose; each service builds/deploys separately.
+# - The api image is large (CPU torch) and slow to build on free builders;
+#   free instances sleep, have limited RAM, and have NO persistent disk —
+#   SQLite/checkpoints reset on every deploy/restart unless a paid disk
+#   (below, commented out) is attached to the api service.
+# - Services reach each other over their public *.onrender.com URLs on the
+#   free tier (private networking needs paid instances), so set
+#   UPSTREAM_URL on the gateway to the api service's public URL and keep
+#   INTERNAL_API_KEY set on both so the api isn't openly callable.
+# - PORT is injected by Render; both Dockerfiles already honour it.
+
 services:
   - type: web
-    name: fullstack-app
-    env: python
+    name: solar-ai-assistant-api
+    runtime: docker
+    plan: free
+    # Context = repo root so the image can bundle api/ + ml/.
+    dockerContext: .
+    dockerfilePath: ./api/Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: SQLITE_PATH
+        value: /data/solar-ai.db
+      - key: CHECKPOINT_DIR
+        value: /data/checkpoints
+      - key: SOLAR_AI_ML_MODEL_PATH
+        value: /app/ml/artifacts/model.pt
+      - key: INTERNAL_API_KEY
+        sync: false
+      # LLM keys for the LangGraph agent — set whichever api/ uses:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+    # Paid plans only: persistent disk for SQLite + checkpoints.
+    # disk:
+    #   name: solar-ai-assistant-data
+    #   mountPath: /data
+    #   sizeGB: 1
 
-    buildCommand: |
-      cd frontend && npm install && npm run build
-      cd ../backend && pip install -r requirements.txt
-
-    startCommand: cd backend && gunicorn app:app
+  - type: web
+    name: solar-ai-assistant-gateway
+    runtime: docker
+    plan: free
+    dockerContext: ./gateway
+    dockerfilePath: ./gateway/Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Public URL of the api service above (update after first deploy):
+      - key: UPSTREAM_URL
+        value: https://solar-ai-assistant-api.onrender.com
+      - key: UPSTREAM_API_KEY
+        sync: false  # must equal the api service's INTERNAL_API_KEY
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEMO_USER_EMAIL
+        value: demo@example.com
+      - key: DEMO_USER_PASSWORD_HASH
+        sync: false  # cd gateway && npm run hash-password -- 'your-password'
+      - key: CORS_ORIGINS
+        sync: false

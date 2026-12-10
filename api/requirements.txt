@@ -1,0 +1,14 @@
+# Solar AI Assistant api — pinned. Shared pins match ../ml/requirements.txt so the
+# combined Docker image (ml + api) resolves one consistent set.
+langgraph==0.2.66
+langchain-core==0.3.28
+langgraph-checkpoint-sqlite==2.0.1
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+pydantic==2.10.4
+scikit-learn==1.5.2
+numpy==1.26.4
+Pillow==11.0.0
+python-multipart==0.0.19
+httpx==0.28.1
+pytest==8.3.4

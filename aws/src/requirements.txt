@@ -1,0 +1,2 @@
+# Lambda runtime ships boto3; pinned here for local tests / SAM build.
+boto3==1.35.90

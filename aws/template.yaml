@@ -1,0 +1,291 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Solar AI Assistant — AWS storage layer: API Gateway HTTP API + Lambda
+  (Python 3.12) for presigned panel-image uploads to a private S3 bucket
+  and inspection records in DynamoDB, with CloudWatch logs and alarms.
+  The ML/agent service itself runs separately (see ../README.md); this
+  stack is the durable, serverless storage tier it can write to.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, prod]
+    Description: API Gateway stage name.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 7, 14, 30, 90]
+    Description: CloudWatch Logs retention for Lambda log groups.
+  ImageRetentionDays:
+    Type: Number
+    Default: 90
+    MinValue: 1
+    MaxValue: 3650
+    Description: Days before panel images expire from S3 (lifecycle rule).
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional email for CloudWatch alarm notifications (SNS). Leave
+      empty to create alarms without a notification topic; if set, AWS
+      sends a confirmation email that must be accepted.
+
+Conditions:
+  NotifyOnAlarm: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 15
+    Tracing: Active
+    Environment:
+      Variables:
+        LOG_LEVEL: INFO
+        IMAGES_BUCKET: !Ref PanelImagesBucket
+        INSPECTIONS_TABLE: !Ref InspectionsTable
+
+Resources:
+  # ---------------------------------------------------------------- API
+  SolarHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref StageName
+      Description: Solar AI Assistant storage API (presign + inspections)
+      CorsConfiguration:
+        AllowOrigins: ["*"] # tighten to the deployed UI origin before real use
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, authorization]
+        MaxAge: 3600
+      # NOTE: no authorizer is attached in this template. The gateway in
+      # ../gateway is the authenticated entry point; before exposing this
+      # API publicly, add a JWT/Lambda authorizer or API keys + usage plan.
+
+  # ------------------------------------------------------------- Lambda
+  PresignUploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub solar-ai-presign-upload-${StageName}
+      Description: Returns a short-lived presigned S3 PUT URL for a panel image.
+      CodeUri: src/
+      Handler: handlers.presign.lambda_handler
+      Policies:
+        - Statement:
+            - Sid: PutPanelImagesOnly
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${PanelImagesBucket.Arn}/panel-images/*"
+      Events:
+        Presign:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SolarHttpApi
+            Path: /uploads/presign
+            Method: POST
+
+  InspectionsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub solar-ai-inspections-${StageName}
+      Description: Records and reads inspection results in DynamoDB.
+      CodeUri: src/
+      Handler: handlers.inspections.lambda_handler
+      Policies:
+        - Statement:
+            - Sid: InspectionsTableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:GetItem
+                - dynamodb:Query
+                - dynamodb:Scan
+              Resource:
+                - !GetAtt InspectionsTable.Arn
+                - !Sub "${InspectionsTable.Arn}/index/status-created_at-index"
+      Events:
+        CreateInspection:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SolarHttpApi
+            Path: /inspections
+            Method: POST
+        ListInspections:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SolarHttpApi
+            Path: /inspections
+            Method: GET
+        GetInspection:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SolarHttpApi
+            Path: /inspections/{inspection_id}
+            Method: GET
+
+  # Explicit log groups so retention is bounded (Lambda would otherwise
+  # create never-expire groups on first invocation).
+  PresignUploadLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/solar-ai-presign-upload-${StageName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  InspectionsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/solar-ai-inspections-${StageName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  # ----------------------------------------------------------------- S3
+  PanelImagesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-panel-images
+            Status: Enabled
+            Prefix: panel-images/
+            ExpirationInDays: !Ref ImageRetentionDays
+            NoncurrentVersionExpirationInDays: 7
+          - Id: abort-incomplete-multipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: ["*"] # tighten to the UI origin before real use
+            AllowedMethods: [PUT]
+            AllowedHeaders: [content-type]
+            MaxAge: 3600
+      Tags:
+        - Key: Project
+          Value: solar-ai-assistant
+
+  # ----------------------------------------------------------- DynamoDB
+  InspectionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub solar-ai-inspections-${StageName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: inspection_id
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: inspection_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: status-created_at-index
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Project
+          Value: solar-ai-assistant
+
+  # ------------------------------------------------- Alarms / alerting
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: NotifyOnAlarm
+    Properties:
+      TopicName: !Sub solar-ai-alarms-${StageName}
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlarmEmail
+
+  PresignErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub solar-ai-presign-errors-${StageName}
+      AlarmDescription: Presign Lambda errors (>=1 in 5 min)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref PresignUploadFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [NotifyOnAlarm, [!Ref AlarmTopic], []]
+
+  InspectionsErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub solar-ai-inspections-errors-${StageName}
+      AlarmDescription: Inspections Lambda errors (>=1 in 5 min)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref InspectionsFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [NotifyOnAlarm, [!Ref AlarmTopic], []]
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub solar-ai-api-5xx-${StageName}
+      AlarmDescription: HTTP API 5xx responses (>=5 in 5 min)
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref SolarHttpApi
+        - Name: Stage
+          Value: !Ref StageName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [NotifyOnAlarm, [!Ref AlarmTopic], []]
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the HTTP API
+    Value: !Sub "https://${SolarHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}"
+  ImagesBucketName:
+    Description: Private S3 bucket for panel images
+    Value: !Ref PanelImagesBucket
+  InspectionsTableName:
+    Description: DynamoDB table for inspection records
+    Value: !Ref InspectionsTable
+  PresignFunctionName:
+    Value: !Ref PresignUploadFunction
+  InspectionsFunctionName:
+    Value: !Ref InspectionsFunction

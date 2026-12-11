@@ -1,5 +1,10 @@
 # Solar AI Assistant — Solar-Panel Inspection & Maintenance Copilot
 
+## Live demo
+
+- Live app: https://solar-ai-assistant-amber.vercel.app
+- Deployed API on Render: https://solar-ai-assistant-api-ylcy.onrender.com
+
 Solar AI Assistant inspects solar-panel images for surface problems
 (`clean` / `dust` / `crack` / `hotspot`), explains each verdict with a
 Grad-CAM saliency overlay, retrieves matching maintenance guidance from a

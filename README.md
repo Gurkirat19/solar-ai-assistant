@@ -2,8 +2,8 @@
 
 ## Live demo
 
-- Live app: https://solar-ai-assistant-amber.vercel.app
-- Deployed API on Render: https://solar-ai-assistant-api-ylcy.onrender.com
+- Live app: https://solar-ai-assistant-api-ylcy.onrender.com
+- API docs: https://solar-ai-assistant-api-ylcy.onrender.com/docs
 
 Solar AI Assistant inspects solar-panel images for surface problems
 (`clean` / `dust` / `crack` / `hotspot`), explains each verdict with a
